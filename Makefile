@@ -54,6 +54,21 @@ kind-down: ## Delete the kind cluster
 
 ##@ Release
 
+PLATFORMS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
+
+.PHONY: dist
+dist: ## Release artifacts in dist/: a tarball per platform, the packaged chart, checksums
+	@helm dependency build charts/unevict >/dev/null
+	@for p in $(PLATFORMS); do \
+	  os=$${p%/*}; arch=$${p#*/}; out=dist/build/$${os}_$${arch}; \
+	  mkdir -p $$out; \
+	  GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $$out/unevict ./src/cmd/unevict; \
+	  tar -czf dist/unevict_$(VERSION)_$${os}_$${arch}.tar.gz -C $$out unevict -C $(CURDIR) LICENSE README.md; \
+	done
+	@helm package charts/unevict --version $(VERSION) --app-version $(VERSION) -d dist >/dev/null
+	@cd dist && sha256sum unevict*$(VERSION)* > checksums.txt
+	@cat dist/checksums.txt
+
 .PHONY: next-version
 next-version: ## Print the next release version (MAJOR.MINOR.YYYYMMDDNN)
 	@hack/next-version.sh
