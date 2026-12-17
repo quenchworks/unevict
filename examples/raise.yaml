@@ -1,0 +1,35 @@
+# Two Deployments that write 80Mi under a 64Mi limit. writer opts into raises and must be raised
+# once (64Mi * 1.5 = 96Mi < 80Mi * 1.25 = 100Mi, so 101Mi with the MiB round-up) and then stay; watcher
+# does not opt in and only gets a proposed patch on its report.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: writer
+  namespace: unevict-e2e
+  annotations: {unevict.quench-works.com/raise: "true"}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: writer}}
+  template:
+    metadata: {labels: {app: writer}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37
+          command: ["sh", "-c", "dd if=/dev/zero of=/f bs=1M count=80; sleep 3600"]
+          resources: {limits: {ephemeral-storage: 64Mi}, requests: {ephemeral-storage: 64Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: watcher, namespace: unevict-e2e}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: watcher}}
+  template:
+    metadata: {labels: {app: watcher}}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37
+          command: ["sh", "-c", "dd if=/dev/zero of=/f bs=1M count=80; sleep 3600"]
+          resources: {limits: {ephemeral-storage: 64Mi}}

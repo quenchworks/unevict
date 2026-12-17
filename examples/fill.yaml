@@ -1,0 +1,39 @@
+# Three pods for unevict's e2e: each writes a fixed amount once and sleeps.
+# over-emptydir: 96Mi into a 64Mi emptyDir -> the kubelet's emptyDir check evicts it.
+# over-container: 96Mi into its write layer under a 64Mi container limit -> the container check evicts it.
+# steady: 32Mi under a 64Mi limit -> stays, about half full.
+apiVersion: v1
+kind: Pod
+metadata: {name: over-emptydir, namespace: unevict-e2e}
+spec:
+  restartPolicy: Never
+  containers:
+    - name: app
+      image: busybox:1.37
+      command: ["sh", "-c", "dd if=/dev/zero of=/cache/f bs=1M count=96; sleep 3600"]
+      volumeMounts: [{name: cache, mountPath: /cache}]
+  volumes:
+    - name: cache
+      emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: over-container, namespace: unevict-e2e}
+spec:
+  restartPolicy: Never
+  containers:
+    - name: app
+      image: busybox:1.37
+      command: ["sh", "-c", "dd if=/dev/zero of=/f bs=1M count=96; sleep 3600"]
+      resources: {limits: {ephemeral-storage: 64Mi}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: steady, namespace: unevict-e2e}
+spec:
+  restartPolicy: Never
+  containers:
+    - name: app
+      image: busybox:1.37
+      command: ["sh", "-c", "dd if=/dev/zero of=/f bs=1M count=32; sleep 3600"]
+      resources: {limits: {ephemeral-storage: 64Mi}}

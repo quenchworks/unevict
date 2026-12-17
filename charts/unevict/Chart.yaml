@@ -1,0 +1,13 @@
+apiVersion: v2
+name: unevict
+description: Find pods the kubelet evicted for, or that live close to, their ephemeral-storage limits; report them per workload and raise the limit where you opt in.
+type: application
+version: 0.1.0
+appVersion: "dev"
+home: https://github.com/quenchworks/unevict
+sources: [https://github.com/quenchworks/unevict]
+keywords: [ephemeral-storage, eviction, emptydir, limits, operator]
+dependencies:
+  - name: quench-common
+    version: 0.0.15
+    repository: oci://ghcr.io/quenchworks/charts
