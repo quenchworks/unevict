@@ -31,12 +31,10 @@ Una comprobación cuenta como **cerca del desalojo** cuando su pico alcanzó el 
 
 ## Probarlo
 
-La imagen y el chart se publican con la primera versión. Hasta entonces, ejecuta el operador desde una copia del repositorio contra tu contexto de kube actual:
+Instala el chart y lee los informes:
 
 ```bash
-make build
-kubectl apply -f charts/unevict/crds/storagereports.yaml
-bin/unevict operator
+helm install unevict oci://ghcr.io/quenchworks/charts/unevict -n unevict-system --create-namespace
 kubectl get storagereports -A
 ```
 
@@ -50,7 +48,8 @@ pod-steady           Pod          steady           0           50%              
 `unevict top` da la imagen actual sin instalar nada:
 
 ```bash
-bin/unevict top -n unevict-e2e
+go install github.com/quenchworks/unevict/src/cmd/unevict@latest
+unevict top -n unevict-e2e
 # NAMESPACE    POD             CHECK      NAME   EVICTED  USED  LIMIT  FULL
 # unevict-e2e  over-emptydir   emptyDir   cache  yes            64Mi
 # unevict-e2e  steady          container  app             32Mi  64Mi   50%

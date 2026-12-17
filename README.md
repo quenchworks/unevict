@@ -31,12 +31,10 @@ A check counts as **close to eviction** when its peak reached 90% of the limit i
 
 ## Try it
 
-The image and chart publish with the first release. Until then, run the operator from a checkout against your current kube context:
+Install the chart, then read the reports:
 
 ```bash
-make build
-kubectl apply -f charts/unevict/crds/storagereports.yaml
-bin/unevict operator
+helm install unevict oci://ghcr.io/quenchworks/charts/unevict -n unevict-system --create-namespace
 kubectl get storagereports -A
 ```
 
@@ -50,7 +48,8 @@ pod-steady           Pod          steady           0           50%              
 `unevict top` gives the current picture with nothing installed:
 
 ```bash
-bin/unevict top -n unevict-e2e
+go install github.com/quenchworks/unevict/src/cmd/unevict@latest
+unevict top -n unevict-e2e
 # NAMESPACE    POD             CHECK      NAME   EVICTED  USED  LIMIT  FULL
 # unevict-e2e  over-emptydir   emptyDir   cache  yes            64Mi
 # unevict-e2e  steady          container  app             32Mi  64Mi   50%

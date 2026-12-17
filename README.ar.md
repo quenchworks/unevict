@@ -31,12 +31,10 @@ Deployment واحد للمشغّل، دون وكيل على كل عقدة، ود
 
 ## جرّبه
 
-تُنشر الصورة والمخطط مع الإصدار الأول. حتى ذلك الحين، شغّل المشغّل من نسخة من المستودع على سياق kube الحالي لديك:
+ثبّت المخطط، ثم اقرأ التقارير:
 
 ```bash
-make build
-kubectl apply -f charts/unevict/crds/storagereports.yaml
-bin/unevict operator
+helm install unevict oci://ghcr.io/quenchworks/charts/unevict -n unevict-system --create-namespace
 kubectl get storagereports -A
 ```
 
@@ -50,7 +48,8 @@ pod-steady           Pod          steady           0           50%              
 يعطي `unevict top` الصورة الحالية دون تثبيت أي شيء:
 
 ```bash
-bin/unevict top -n unevict-e2e
+go install github.com/quenchworks/unevict/src/cmd/unevict@latest
+unevict top -n unevict-e2e
 # NAMESPACE    POD             CHECK      NAME   EVICTED  USED  LIMIT  FULL
 # unevict-e2e  over-emptydir   emptyDir   cache  yes            64Mi
 # unevict-e2e  steady          container  app             32Mi  64Mi   50%
