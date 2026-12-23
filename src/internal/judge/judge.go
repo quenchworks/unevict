@@ -4,6 +4,8 @@
 package judge
 
 import (
+	"slices"
+
 	v1 "k8s.io/api/core/v1"
 	resourcehelper "k8s.io/component-helpers/resource"
 
@@ -21,6 +23,22 @@ type Check struct {
 
 // Ratio is Used/Limit; above 1 the kubelet evicts on its next pass.
 func (c Check) Ratio() float64 { return float64(c.Used) / float64(c.Limit) }
+
+// Limits is every limit Checks would compare on a pod with this spec, by kind and name.
+func Limits(spec v1.PodSpec) map[Check]uint64 {
+	use := stats.Pod{Volumes: map[string]uint64{}}
+	for _, v := range spec.Volumes {
+		use.Volumes[v.Name] = 0
+	}
+	for _, c := range slices.Concat(spec.InitContainers, spec.Containers) {
+		use.Containers = append(use.Containers, stats.Container{Name: c.Name})
+	}
+	out := map[Check]uint64{}
+	for _, c := range Checks(&v1.Pod{Spec: spec}, use, false) {
+		out[Check{Kind: c.Kind, Name: c.Name}] = c.Limit
+	}
+	return out
+}
 
 // Checks lists every local-storage limit the kubelet would check on pod, in the kubelet's order
 // (emptyDir, pod, container). dedicatedImageFs is the node's: with a separate image filesystem the

@@ -100,7 +100,6 @@ func (o *operator) restore(ctx context.Context, wk workloadKey, obj *unstructure
 	if _, err := o.dyn.Resource(workloadGVR[wk.Kind]).Namespace(wk.Namespace).Patch(ctx, wk.Name, types.JSONPatchType, b, metav1.PatchOptions{}); err != nil {
 		return "", fmt.Errorf("patch %s/%s: %w", wk.Kind, wk.Name, err)
 	}
-	delete(o.raisedAt, wk)
 	if len(done) == 0 {
 		return "restore: no recorded value to put back, opt-in removed", nil
 	}

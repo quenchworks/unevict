@@ -10,6 +10,7 @@ import (
 
 	api "github.com/quenchworks/unevict/src/api/v1alpha1"
 	"github.com/quenchworks/unevict/src/internal/eviction"
+	"github.com/quenchworks/unevict/src/internal/judge"
 	"github.com/quenchworks/unevict/src/internal/stats"
 )
 
@@ -40,9 +41,9 @@ func TestStatus(t *testing.T) {
 
 	w.Observe(t0, "k", pod(), use(10*mi, 2*mi, 30*mi), false)
 	w.Observe(t0.Add(time.Minute), "k", pod(), use(50*mi, 8*mi, 20*mi), false) // container at 58/64 = 91%
-	w.Evicted(t0.Add(2*time.Minute), "k", "u1", time.Time{}, eviction.Parse(`Container app exceeded its local ephemeral storage limit "64Mi". `))
-	w.Evicted(t0.Add(3*time.Minute), "k", "u1", time.Time{}, eviction.Parse(`Container app exceeded its local ephemeral storage limit "64Mi". `)) // same pod
-	w.Evicted(t0.Add(3*time.Minute), "k", "u2", time.Time{}, eviction.Parse(`The node was low on resource: ephemeral-storage. `))
+	w.Evicted(t0.Add(2*time.Minute), "k", "u1", eviction.Parse(`Container app exceeded its local ephemeral storage limit "64Mi". `))
+	w.Evicted(t0.Add(3*time.Minute), "k", "u1", eviction.Parse(`Container app exceeded its local ephemeral storage limit "64Mi". `)) // same pod
+	w.Evicted(t0.Add(3*time.Minute), "k", "u2", eviction.Parse(`The node was low on resource: ephemeral-storage. `))
 
 	st := w.Status(t0.Add(4*time.Minute), "k", ref)
 	if st.Evictions != 1 || st.NodePressure != 1 {
@@ -80,7 +81,7 @@ func TestStatus(t *testing.T) {
 func TestEvictionWithoutSamples(t *testing.T) {
 	w := New(Config{Span: time.Hour, Threshold: 0.9, Factor: 1.5, Headroom: 0.25})
 	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
-	w.Evicted(now, "k", "u9", time.Time{}, eviction.Parse(`Usage of EmptyDir volume "cache" exceeds the limit "1Gi". `))
+	w.Evicted(now, "k", "u9", eviction.Parse(`Usage of EmptyDir volume "cache" exceeds the limit "1Gi". `))
 	st := w.Status(now, "k", api.WorkloadRef{Kind: "Job", Name: "j"})
 	c := st.Checks[0]
 	if c.Kind != "emptyDir" || c.Name != "cache" || c.LimitBytes != 1<<30 || c.SuggestedLimit != "1536Mi" {
@@ -88,21 +89,28 @@ func TestEvictionWithoutSamples(t *testing.T) {
 	}
 }
 
-func TestStatusSince(t *testing.T) {
+// A pod of the old template, created and evicted after the raise while the rollout is under way, says nothing
+// about the new limit; an eviction at the new limit does.
+func TestStatusAt(t *testing.T) {
 	w := New(Config{Span: time.Hour, Threshold: 0.9, Factor: 1.5, Headroom: 0.25})
 	t0 := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
-	old, raised := pod(), pod()
-	old.CreationTimestamp = metav1.NewTime(t0)
-	raised.CreationTimestamp = metav1.NewTime(t0.Add(10 * time.Minute))
+	raised := pod()
 	raised.UID = "u2"
-	w.Observe(t0.Add(time.Minute), "k", old, use(60*mi, 0, 0), false)
-	w.Evicted(t0.Add(11*time.Minute), "k", "u1", t0, eviction.Parse(`Container app exceeded its local ephemeral storage limit "64Mi". `))
-	w.Observe(t0.Add(12*time.Minute), "k", raised, use(10*mi, 0, 0), false)
+	raised.Spec.Containers[0].Resources.Limits[v1.ResourceEphemeralStorage] = resource.MustParse("96Mi")
+	limits := judge.Limits(raised.Spec)
+	w.Observe(t0, "k", pod(), use(60*mi, 0, 0), false)
+	w.Evicted(t0.Add(time.Minute), "k", "u1", eviction.Parse(`Pod ephemeral local storage usage exceeds the total limit of containers 64Mi. `))
+	w.Evicted(t0.Add(time.Minute), "k", "u3", eviction.Parse(`Container app exceeded its local ephemeral storage limit "64Mi". `))
+	w.Observe(t0.Add(2*time.Minute), "k", raised, use(10*mi, 0, 0), false)
 	ref := api.WorkloadRef{Kind: "Deployment", Name: "writer"}
-	if st := w.StatusSince(t0.Add(13*time.Minute), "k", ref, t0.Add(5*time.Minute)); st.Evictions != 0 || st.Recommendation != "within limits" {
-		t.Fatalf("the replaced pod still counts after the raise: %+v", st)
+	if st := w.StatusAt(t0.Add(3*time.Minute), "k", ref, limits); st.Evictions != 0 || st.Recommendation != "within limits" {
+		t.Fatalf("a pod at the old limit counts against the new one: %+v", st)
 	}
-	if st := w.Status(t0.Add(13*time.Minute), "k", ref); st.Evictions != 1 {
-		t.Fatalf("the report itself keeps the eviction: %+v", st)
+	if st := w.Status(t0.Add(3*time.Minute), "k", ref); st.Evictions != 2 {
+		t.Fatalf("the report itself keeps the evictions: %+v", st)
+	}
+	w.Evicted(t0.Add(4*time.Minute), "k", "u4", eviction.Parse(`Container app exceeded its local ephemeral storage limit "96Mi". `))
+	if st := w.StatusAt(t0.Add(5*time.Minute), "k", ref, limits); st.Evictions != 1 {
+		t.Fatalf("an eviction at the new limit must count: %+v", st)
 	}
 }

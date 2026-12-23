@@ -54,13 +54,12 @@ type operator struct {
 	seen      map[workloadKey]bool
 	evictions map[workloadKey]uint64 // last written count, so an Event fires once per new eviction
 	rsOwner   map[string]string
-	raisedAt  map[workloadKey]time.Time // last raise; only pods created after it judge the next one
 }
 
 // Run reconciles every Interval until ctx ends.
 func Run(ctx context.Context, cfg Config, kube kubernetes.Interface, dyn dynamic.Interface) error {
 	o := &operator{cfg: cfg, kube: kube, dyn: dyn, window: report.New(cfg.Report),
-		seen: map[workloadKey]bool{}, evictions: map[workloadKey]uint64{}, rsOwner: map[string]string{}, raisedAt: map[workloadKey]time.Time{}}
+		seen: map[workloadKey]bool{}, evictions: map[workloadKey]uint64{}, rsOwner: map[string]string{}}
 	t := time.NewTicker(cfg.Interval)
 	defer t.Stop()
 	for {
@@ -115,7 +114,7 @@ func (o *operator) reconcile(ctx context.Context, now time.Time) error {
 		}
 		o.seen[wk] = true
 		if evicted {
-			o.window.Evicted(now, wk.String(), string(p.UID), p.CreationTimestamp.Time, eviction.Parse(p.Status.Message))
+			o.window.Evicted(now, wk.String(), string(p.UID), eviction.Parse(p.Status.Message))
 		} else {
 			o.window.Observe(now, wk.String(), p, use, dedicated[p.Spec.NodeName])
 		}

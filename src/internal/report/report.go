@@ -28,16 +28,15 @@ type Config struct {
 }
 
 type sample struct {
-	at, born              time.Time
+	at                    time.Time
 	check                 judge.Check
 	rootfs, logs, volumes uint64
 }
 
 type evicted struct {
-	at   time.Time
-	born time.Time
-	uid  string
-	ev   eviction.Eviction
+	at  time.Time
+	uid string
+	ev  eviction.Eviction
 }
 
 // Window is every workload's history, keyed by the caller (namespace/kind/name).
@@ -63,7 +62,7 @@ func (w *Window) Observe(now time.Time, key string, pod *v1.Pod, use stats.Pod, 
 		logs += c.Logs
 	}
 	for _, ck := range judge.Checks(pod, use, dedicatedImageFs) {
-		s := sample{at: now, born: pod.CreationTimestamp.Time, check: ck}
+		s := sample{at: now, check: ck}
 		switch ck.Kind {
 		case eviction.EmptyDir:
 			s.volumes = ck.Used
@@ -82,15 +81,14 @@ func (w *Window) Observe(now time.Time, key string, pod *v1.Pod, use stats.Pod, 
 	}
 }
 
-// Evicted records a pod the kubelet evicted, born at its creation time; the same pod seen again is
-// counted once.
-func (w *Window) Evicted(now time.Time, key, podUID string, born time.Time, ev eviction.Eviction) {
+// Evicted records a pod the kubelet evicted; the same pod seen again is counted once.
+func (w *Window) Evicted(now time.Time, key, podUID string, ev eviction.Eviction) {
 	for _, e := range w.evictions[key] {
 		if e.uid == podUID {
 			return
 		}
 	}
-	w.evictions[key] = append(w.evictions[key], evicted{at: now, born: born, uid: podUID, ev: ev})
+	w.evictions[key] = append(w.evictions[key], evicted{at: now, uid: podUID, ev: ev})
 }
 
 func (w *Window) prune(now time.Time, key string) {
@@ -115,12 +113,13 @@ var order = map[string]int{string(eviction.EmptyDir): 0, string(eviction.Pod): 1
 
 // Status is the workload's report as of now. ref names the workload; the window is pruned first.
 func (w *Window) Status(now time.Time, key string, ref api.WorkloadRef) api.StorageReportStatus {
-	return w.StatusSince(now, key, ref, time.Time{})
+	return w.StatusAt(now, key, ref, nil)
 }
 
-// StatusSince is Status counting only pods created after born, so a raise is judged on pods that
-// run the raised template and not on the ones it replaced.
-func (w *Window) StatusSince(now time.Time, key string, ref api.WorkloadRef, born time.Time) api.StorageReportStatus {
+// StatusAt is Status counting only pods whose own limit was at least the one in limits (judge.Limits of the
+// pod template). A rollout keeps old pods running, and even recreates them, after a raise; their evictions
+// say nothing about the new limit.
+func (w *Window) StatusAt(now time.Time, key string, ref api.WorkloadRef, limits map[judge.Check]uint64) api.StorageReportStatus {
 	w.prune(now, key)
 	checks := map[string]*api.Check{}
 	get := func(kind eviction.Kind, name string) *api.Check {
@@ -131,7 +130,7 @@ func (w *Window) StatusSince(now time.Time, key string, ref api.WorkloadRef, bor
 		return checks[k]
 	}
 	for _, s := range w.samples[key] {
-		if !born.IsZero() && !s.born.After(born) {
+		if s.check.Limit < limits[judge.Check{Kind: s.check.Kind, Name: s.check.Name}] {
 			continue
 		}
 		c := get(s.check.Kind, s.check.Name)
@@ -142,7 +141,7 @@ func (w *Window) StatusSince(now time.Time, key string, ref api.WorkloadRef, bor
 	}
 	st := api.StorageReportStatus{Workload: ref, Window: w.cfg.Span.String(), Updated: now.UTC().Format(time.RFC3339)}
 	for _, e := range w.evictions[key] {
-		if !born.IsZero() && !e.born.After(born) {
+		if q, err := resource.ParseQuantity(e.ev.Limit); err == nil && uint64(q.Value()) < limits[judge.Check{Kind: e.ev.Kind, Name: e.ev.Name}] {
 			continue
 		}
 		switch e.ev.Kind {

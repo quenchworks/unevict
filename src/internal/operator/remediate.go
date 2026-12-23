@@ -18,6 +18,7 @@ import (
 
 	api "github.com/quenchworks/unevict/src/api/v1alpha1"
 	"github.com/quenchworks/unevict/src/internal/eviction"
+	"github.com/quenchworks/unevict/src/internal/judge"
 	"github.com/quenchworks/unevict/src/internal/raise"
 )
 
@@ -27,26 +28,15 @@ var namespaceGVR = schema.GroupVersionResource{Version: "v1", Resource: "namespa
 // ephemeral-storage changed in place, so they are only reported.
 var templated = map[string]bool{"Deployment": true, "StatefulSet": true, "DaemonSet": true}
 
-// remediate plans a raise for every check that evicted since the last raise or sits at or over the
-// threshold. With raise=true on the workload (or its Namespace, unless the workload says false) it
+// remediate plans a raise for every check that evicted a pod at the current limit or sits at or over
+// the threshold. With raise=true on the workload (or its Namespace, unless the workload says false) it
 // applies the plan; otherwise it returns the patch as proposed.
 func (o *operator) remediate(ctx context.Context, now time.Time, wk workloadKey, st api.StorageReportStatus) (msg, proposed string, err error) {
 	if !templated[wk.Kind] {
 		return "", "", nil
 	}
-	// ponytail: raisedAt lives in memory; after a restart the window is empty too, so nothing old re-raises.
-	since := o.window.StatusSince(now, wk.String(), st.Workload, o.raisedAt[wk])
-	peaks := map[string]uint64{}
-	var hit []api.Check
-	for _, c := range since.Checks {
-		if c.Name != "" {
-			peaks[c.Name] = uint64(c.PeakBytes)
-		}
-		if c.Evictions > 0 || c.UsedRatio >= o.cfg.Report.Threshold {
-			hit = append(hit, c)
-		}
-	}
-	if len(hit) == 0 {
+	hurting := func(c api.Check) bool { return c.Evictions > 0 || c.UsedRatio >= o.cfg.Report.Threshold }
+	if !slices.ContainsFunc(st.Checks, hurting) {
 		return "", "", nil
 	}
 	rc := o.dyn.Resource(workloadGVR[wk.Kind]).Namespace(wk.Namespace)
@@ -77,6 +67,16 @@ func (o *operator) remediate(ctx context.Context, now time.Time, wk workloadKey,
 	var spec corev1.PodSpec
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(tmpl, &spec); err != nil {
 		return "", "", err
+	}
+	peaks := map[string]uint64{}
+	var hit []api.Check
+	for _, c := range o.window.StatusAt(now, wk.String(), st.Workload, judge.Limits(spec)).Checks {
+		if c.Name != "" {
+			peaks[c.Name] = uint64(c.PeakBytes)
+		}
+		if hurting(c) {
+			hit = append(hit, c)
+		}
 	}
 	excluded := strings.FieldsFunc(ann[api.ExcludeContainersAnnotation], func(r rune) bool { return r == ',' || r == ' ' })
 	var changes []raise.Change
@@ -125,6 +125,5 @@ func (o *operator) remediate(ctx context.Context, now time.Time, wk workloadKey,
 	if _, err := rc.Patch(ctx, wk.Name, types.MergePatchType, m, metav1.PatchOptions{}); err != nil {
 		return "", "", fmt.Errorf("record raised values on %s/%s: %w", wk.Kind, wk.Name, err)
 	}
-	o.raisedAt[wk] = now
 	return "raised ephemeral storage: " + strings.Join(done, ", "), "", nil
 }

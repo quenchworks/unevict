@@ -3,6 +3,12 @@
 What changed in each release, newest first. Versions are MAJOR.MINOR.YYYYMMDDNN; a minor can ship more
 than once in a day, and each line names the issue that tracked it. What comes next is in [ROADMAP.md](ROADMAP.md).
 
+## 1.0 (2026-12-23)
+
+- **One raise per real shortage.** A pod still running with the old limit during a rollout no longer triggers
+  another raise when it is evicted. A raise is judged only on pods that had at least the current limit
+  (#3).
+
 ## 1.0 (2026-12-17)
 
 - **`unevict top`.** Storage evictions from pod status, named by the kubelet check behind each one (emptyDir
